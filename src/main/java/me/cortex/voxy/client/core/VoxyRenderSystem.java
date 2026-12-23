@@ -1,7 +1,10 @@
 package me.cortex.voxy.client.core;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.backend.opengl.GlConst;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import me.cortex.voxy.client.TimingStatistics;
 import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
@@ -179,13 +182,19 @@ public class VoxyRenderSystem {
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, oldBufferBindings[i]);
         }
 
+        var stateManager = getStateManager();
         for (int i = 0; i < 12; i++) {
-            GlStateManager._activeTexture(GlConst.GL_TEXTURE0+i);
-            GlStateManager._bindTexture(0);
+            stateManager._activeTexture(GlConst.GL_TEXTURE0+i);
+            stateManager._bindTexture(0);
             glBindSampler(i, 0);
         }
     }
 
+
+    //The state manager is owned by the opengl device
+    private static GlStateManager getStateManager() {
+        return ((GlDevice)((FrontendGpuDevice)RenderSystem.getDevice()).backend).stateManager();
+    }
 
     public Viewport<?> setupViewport(Matrix4fc vanillaProjection, Matrix4fc modelView, FogParameters fogParameters, int width, int height, double cameraX, double cameraY, double cameraZ) {
         var viewport = this.getViewport();
@@ -277,10 +286,11 @@ public class VoxyRenderSystem {
             oldBufferBindings[i] = glGetIntegeri(GL_SHADER_STORAGE_BUFFER_BINDING, i);
         }
 
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(this.properties.closerEqualDepthCompare());
-        GlStateManager._depthMask(true);
-        GlStateManager._disablePolygonOffset();
+        var stateManager = getStateManager();
+        stateManager._enableDepthTest();
+        stateManager._depthFunc(this.properties.closerEqualDepthCompare());
+        stateManager._depthMask(true);
+        stateManager._disablePolygonOffset();
 
         int oldFB = GL11.glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
 
@@ -352,19 +362,19 @@ public class VoxyRenderSystem {
         glViewport(dims[0], dims[1], dims[2], dims[3]);
 
         {//Reset state manager stuffs
-            GlStateManager._glUseProgram(0);
             glUseProgram(0);
-            GlStateManager._enableDepthTest();
+            stateManager._enableDepthTest();
             glEnable(GL_DEPTH_TEST);
             glDisable(GL_STENCIL_TEST);
 
-            GlStateManager._glBindVertexArray(0);//Clear binding
             glBindVertexArray(0);
 
-            GlStateManager._activeTexture(GlConst.GL_TEXTURE1);
-            for (int i = 0; i < 12; i++) {
-                GlStateManager._activeTexture(GlConst.GL_TEXTURE0+i);
-                GlStateManager._bindTexture(0);
+            stateManager._activeTexture(GlConst.GL_TEXTURE1);
+            //Iris tracks 128 texture units instead of 12, shaderpack samplers are bound to the higher ones by the iris pipeline
+            int textureUnits = IrisUtil.IRIS_INSTALLED?40:12;
+            for (int i = 0; i < textureUnits; i++) {
+                stateManager._activeTexture(GlConst.GL_TEXTURE0+i);
+                stateManager._bindTexture(0);
                 glBindSampler(i, 0);
             }
 
@@ -375,13 +385,17 @@ public class VoxyRenderSystem {
             for (int i = 0; i < oldBufferBindings.length; i++) {
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, oldBufferBindings[i]);
             }
-            GlStateManager._blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            stateManager._blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
             glBlendEquation(GL_FUNC_ADD);
-            GlStateManager._blendFuncSeparate(0,0, 0, 0);
+            stateManager._blendFuncSeparate(0,0, 0, 0);
             glBlendFunc(0, 0);
-            GlStateManager._disableBlend(0);
+            for (int i = 0; i < 8; i++) {//Blending and colour masks are cached per attachment
+                stateManager._disableBlend(i);
+                stateManager._colorMask(i, 0);
+                stateManager._colorMask(i, 15);
+            }
             glDisable(GL_BLEND);
-            GlStateManager._depthFunc(GL_LESS);
+            stateManager._depthFunc(GL_LESS);
             glDepthFunc(GL_LESS);
 
             //((SodiumShader) Iris.getPipelineManager().getPipelineNullable().getSodiumPrograms().getProgram(DefaultTerrainRenderPasses.CUTOUT).getInterface()).setupState(DefaultTerrainRenderPasses.CUTOUT, fogParameters);

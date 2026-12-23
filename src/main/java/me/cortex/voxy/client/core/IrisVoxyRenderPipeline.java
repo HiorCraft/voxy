@@ -1,5 +1,7 @@
 package me.cortex.voxy.client.core;
 
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
 import me.cortex.voxy.client.core.rendering.Viewport;
@@ -17,6 +19,7 @@ import org.lwjgl.opengl.GL30;
 
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import static org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT;
 import static org.lwjgl.opengl.GL30C.*;
@@ -36,6 +39,9 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
 
     private final GlBuffer shaderUniforms;
 
+    private final GpuTextureView[] boundOpaqueTargets;
+    private final GpuTextureView[] boundTranslucentTargets;
+
     public IrisVoxyRenderPipeline(RenderProperties properties, IrisVoxyRenderPipelineData data, AsyncNodeManager nodeManager, NodeCleaner nodeCleaner, HierarchicalOcclusionTraverser traversal, BooleanSupplier frexSupplier) {
         super(properties, nodeManager, nodeCleaner, traversal, frexSupplier, data.shouldDeferTranslucency());
         this.data = data;
@@ -45,21 +51,11 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
         this.data.thePipeline = this;
 
         //Bind the drawbuffers
-        var oDT = this.data.opaqueDrawTargets;
-        int[] binding = new int[oDT.length];
-        for (int i = 0; i < oDT.length; i++) {
-            binding[i] = GL30.GL_COLOR_ATTACHMENT0+i;
-            glNamedFramebufferTexture(this.fb.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0+i, oDT[i], 0);
-        }
-        glNamedFramebufferDrawBuffers(this.fb.framebuffer.id, binding);
-
-        var tDT = this.data.translucentDrawTargets;
-        binding = new int[tDT.length];
-        for (int i = 0; i < tDT.length; i++) {
-            binding[i] = GL30.GL_COLOR_ATTACHMENT0+i;
-            glNamedFramebufferTexture(this.fbTranslucent.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0+i, tDT[i], 0);
-        }
-        glNamedFramebufferDrawBuffers(this.fbTranslucent.framebuffer.id, binding);
+        this.boundOpaqueTargets = new GpuTextureView[this.data.opaqueDrawTargets.size()];
+        this.boundTranslucentTargets = new GpuTextureView[this.data.translucentDrawTargets.size()];
+        this.bindDrawTargets();
+        glNamedFramebufferDrawBuffers(this.fb.framebuffer.id, createDrawBuffers(this.boundOpaqueTargets.length));
+        glNamedFramebufferDrawBuffers(this.fbTranslucent.framebuffer.id, createDrawBuffers(this.boundTranslucentTargets.length));
 
         this.fb.framebuffer.verify();
         this.fbTranslucent.framebuffer.verify();
@@ -77,6 +73,30 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
         }
 
         this.depthBlit = new FullscreenBlit(properties, "voxy:post/blit_texture_depth_cutout.frag");
+    }
+
+    private static int[] createDrawBuffers(int count) {
+        int[] buffers = new int[count];
+        for (int i = 0; i < count; i++) {
+            buffers[i] = GL30.GL_COLOR_ATTACHMENT0+i;
+        }
+        return buffers;
+    }
+
+    private void bindDrawTargets() {
+        bindDrawTargets(this.fb, this.data.opaqueDrawTargets, this.boundOpaqueTargets);
+        bindDrawTargets(this.fbTranslucent, this.data.translucentDrawTargets, this.boundTranslucentTargets);
+    }
+
+    //Compares the views and not the gl ids, since gl can reuse the id of a deleted texture
+    private static void bindDrawTargets(DepthFramebuffer fb, List<Supplier<GpuTextureView>> targets, GpuTextureView[] bound) {
+        for (int i = 0; i < bound.length; i++) {
+            var view = targets.get(i).get();
+            if (bound[i] != view) {
+                bound[i] = view;
+                glNamedFramebufferTexture(fb.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0+i, ((GlTextureView)view).glId(), 0);
+            }
+        }
     }
 
     @Override
@@ -118,6 +138,7 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
 
     @Override
     protected int setup(Viewport<?> viewport, int sourceDepthTexture, int srcWidth, int srcHeight) {
+        this.bindDrawTargets();
         this.fb.resize(viewport.width, viewport.height);
         this.fbTranslucent.resize(viewport.width, viewport.height);
 

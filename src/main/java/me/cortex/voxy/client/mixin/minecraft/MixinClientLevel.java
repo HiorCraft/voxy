@@ -42,8 +42,6 @@ public abstract class MixinClientLevel {
             final int serverChunkRadius,
             final int serverSimulationDistance,
             final LevelExtractor levelExtractor,
-            final boolean isDebug,
-            final long biomeZoomSeed,
             final int seaLevel,
             CallbackInfo cir) {
         this.bottomSectionY = ((Level)(Object)this).getMinY()>>4;
@@ -77,9 +75,9 @@ public abstract class MixinClientLevel {
                 var lp = self.getLightEngine();
 
                 var blp = lp.getLayerListener(LightLayer.BLOCK).getDataLayerData(csp);
-                var slp = lp.getLayerListener(LightLayer.SKY).getDataLayerData(csp);
+                var sl = VoxelIngestService.copySkyLight(lp.getLayerListener(LightLayer.SKY), csp);
 
-                VoxelIngestService.rawIngest(wi, section, csp.x(), csp.y(), csp.z(), blp == null ? null : blp.copy(), slp == null ? null : slp.copy());
+                VoxelIngestService.rawIngest(wi, section, csp.x(), csp.y(), csp.z(), blp == null ? null : blp.copy(), sl);
             }
         }
     }

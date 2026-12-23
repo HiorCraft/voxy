@@ -11,11 +11,13 @@ import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.WorldUpdater;
 import me.cortex.voxy.commonImpl.VoxyCommon;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.lighting.LayerLightSectionStorage;
 import org.jetbrains.annotations.NotNull;
 
@@ -87,6 +89,29 @@ public class VoxelIngestService {
         return supplier;
     }
 
+    //Copies the sky light of a section, a section without its own sky light data is not dark, vanilla gives it full light
+    // when its above all the light data and otherwise the light of the section above it
+    // returns null if there is no sky light (e.g. the dimension doesnt have it)
+    public static DataLayer copySkyLight(LayerLightEventListener skyLight, SectionPos pos) {
+        var data = skyLight.getDataLayerData(pos);
+        if (data != null) {
+            return data.copy();
+        }
+        var blockPos = new BlockPos.MutableBlockPos();
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                //Without its own data the light is the same for the entire y column
+                int light = skyLight.getLightValue(blockPos.set(pos.minBlockX()+x, pos.minBlockY(), pos.minBlockZ()+z));
+                if (light == 0) continue;
+                if (data == null) data = new DataLayer();
+                for (int y = 0; y < 16; y++) {
+                    data.set(x, y, z, light);
+                }
+            }
+        }
+        return data;
+    }
+
     private static boolean shouldIngestSection(LevelChunkSection section, int cx, int cy, int cz) {
         return true;
     }
@@ -155,10 +180,7 @@ public class VoxelIngestService {
                 bl = bl.copy();
             }
 
-            var sl = slp.getDataLayerData(pos);
-            if (sl != null) {
-                sl = sl.copy();
-            }
+            var sl = copySkyLight(slp, pos);
 
             //If its null for either, assume failure to obtain lighting and ignore section
             //if (blNone && slNone) {

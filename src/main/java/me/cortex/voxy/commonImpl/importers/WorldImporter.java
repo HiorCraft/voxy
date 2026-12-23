@@ -121,6 +121,11 @@ public class WorldImporter implements IDataImporter {
             }
 
             @Override
+            public PalettedContainer<Holder<Biome>> recreate(Holder<Biome> initialValue, int dataBits) {
+                return null;
+            }
+
+            @Override
             public PackedData<Holder<Biome>> pack(Strategy<Holder<Biome>> provider) {
                 return null;
             }
@@ -463,14 +468,14 @@ public class WorldImporter implements IDataImporter {
         }
 
 
-        if (!chunk.contains("Status")) {
+        if (!chunk.contains("status")) {
             //Its not real so decrement the chunk
             this.totalChunks.decrementAndGet();
             return;
         }
 
         //Dont process non full chunk sections
-        var status = ChunkStatus.byName(chunk.getStringOr("Status", null));
+        var status = ChunkStatus.byName(chunk.getStringOr("status", null));
         if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY) {//We also import empty since they are from data upgrade
             this.totalChunks.decrementAndGet();
             return;

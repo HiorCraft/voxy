@@ -123,6 +123,17 @@ public final class ReuseVertexConsumer implements VertexConsumer {
         return this;
     }
 
+    //Fluid quads do not have any material info, so the metadata comes from the default meta
+    public ReuseVertexConsumer fluidQuad(BakedQuad quad, float x, float y, float z) {
+        for (int i = 0; i < 4; i++) {
+            var pos = quad.position(i);
+            this.addVertex(x + pos.x(), y + pos.y(), z + pos.z());
+            long puv = quad.packedUV(i);
+            this.setUv(UVPair.unpackU(puv), UVPair.unpackV(puv));
+        }
+        return this;
+    }
+
     private void ensureCanPut() {
         if ((long) (this.count + 5) * VERTEX_FORMAT_SIZE < this.buffer.size) {
             return;
